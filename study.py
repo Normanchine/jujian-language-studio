@@ -208,6 +208,7 @@ class StudyBridge(QObject):
     mediaChanged = Signal()
     segmentsChanged = Signal()
     sentenceUpdated = Signal(int)
+    sentenceCopied = Signal(str, str)
     projectsChanged = Signal()
     seekRequested = Signal(int)
 
@@ -920,6 +921,7 @@ class StudyBridge(QObject):
         if vocabulary:
             sections.append("词汇\n" + "\n".join(vocabulary))
         QGuiApplication.clipboard().setText("\n\n".join(sections))
+        self.sentenceCopied.emit(sentence["text"], f"{self.title} · 字幕 {index + 1}")
         return True
 
     @Slot()

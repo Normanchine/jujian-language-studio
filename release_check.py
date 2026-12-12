@@ -27,6 +27,7 @@ def main():
     import study
     import writing
     from download_service import DownloadBridge
+    from study_chat import StudyChat
 
     root = Path(__file__).resolve().parent
     captures = Path(os.environ.get("JUJIAN_CHECK_OUTPUT", str(Path.cwd() / "release-verification")))
@@ -52,6 +53,8 @@ def main():
     downloads = DownloadBridge(settings)
     from reading import ReadingBridge
     reading = ReadingBridge(data / "reading")
+    conversation = StudyChat(config_path=data / "study-chat.json")
+    bridge.sentenceCopied.connect(conversation.setQuote)
     assert settings.saveShortcuts("Alt+Left", "Alt+Right", "Space", "Ctrl+L")
     assert not settings.saveShortcuts("Space", "Space", "Space", "Space")
     assert model_settings.read_settings()["shortcut_next"] == "Alt+Right"
@@ -63,13 +66,13 @@ def main():
     engine.rootContext().setContextProperty("windowActions", window_actions)
     errors = []
     engine.warnings.connect(lambda values: errors.extend(str(value.toString()) for value in values))
-    for name, value in {"study": bridge, "settings": settings, "writer": writer, "downloads": downloads, "reading":reading}.items():
+    for name, value in {"study": bridge, "settings": settings, "writer": writer, "downloads": downloads, "reading": reading, "studyChat": conversation}.items():
         engine.rootContext().setContextProperty(name, value)
     engine.rootContext().setContextProperty("uiAnimationsEnabled", False)
     engine.load(QUrl.fromLocalFile(str(study.ASSETS / "qml/Main.qml")))
     assert engine.rootObjects(), errors
     window = engine.rootObjects()[0]
-    assert window.property("appVersion") == "0.2.14"
+    assert window.property("appVersion") == "0.2.15"
     window_actions.attach(window, False)
     from app import use_windows_window_effects
     use_windows_window_effects(window)
@@ -129,6 +132,19 @@ def main():
             QTest.keyClick(quick, Qt.Key_C, Qt.ControlModifier | Qt.ShiftModifier)
             assert bridge.currentSentence["text"] in QGuiApplication.clipboard().text()
             assert player.playbackState() == QMediaPlayer.PausedState
+            assert conversation.quote == bridge.currentSentence["text"]
+            assert conversation.saveConnection("http://127.0.0.1:8080/v1", "", "", 18)
+            assert StudyChat(config_path=data / "study-chat.json").fontSize == 18
+            window.setProperty("studyChatOpen", True)
+            QTest.qWait(100)
+            panel = window.findChild(QObject, "studyChatPanel")
+            assert panel.property("visible")
+            assert panel.findChild(QObject, "studyChatWordmark").property("text") == "Cong"
+            assert panel.findChild(QObject, "studyChatQuoteText").property("text") == conversation.quote
+            assert panel.findChild(QObject, "studyChatComposer").property("font").pixelSize() == 18
+            window.setProperty("studyChatOpen", False)
+            QTest.qWait(100)
+            assert not panel.property("visible")
             capture("split-wide")
             reading = window.findChild(QObject, "readingPane")
             assert reading.property("height") >= 200, reading.property("height")

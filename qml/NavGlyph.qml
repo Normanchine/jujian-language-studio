@@ -58,6 +58,28 @@ Canvas {
             path([15, 3.5, 15, 7.5, 19, 7.5])
             path([9, 11.5, 16, 11.5])
             path([9, 15.5, 16, 15.5])
+        } else if (kind === "chat") {
+            path([13, 5, 6, 5, 3.5, 7.5, 3.5, 15, 6, 17.5, 6, 21, 10, 17.5, 16, 17.5, 18.5, 15, 18.5, 12])
+            path([7.5, 10, 11, 10])
+            path([7.5, 13, 13.5, 13])
+            path([18, 2, 19.1, 5.2, 22.5, 6.5, 19.1, 7.8, 18, 11, 16.9, 7.8, 13.5, 6.5, 16.9, 5.2, 18, 2])
+        } else if (kind === "chat-back") {
+            path([15, 5, 8, 12, 15, 19])
+        } else if (kind === "chat-collapse") {
+            path([5.5, 4.5, 18.5, 4.5, 20, 6, 20, 18, 18.5, 19.5, 5.5, 19.5, 4, 18, 4, 6, 5.5, 4.5])
+            path([14, 5, 14, 19])
+            path([16.8, 8, 16.8, 16])
+        } else if (kind === "chat-new") {
+            path([5, 3.5, 19, 3.5, 20.5, 5, 20.5, 19, 19, 20.5, 5, 20.5, 3.5, 19, 3.5, 5, 5, 3.5])
+            path([8, 12, 16, 12])
+            path([12, 8, 12, 16])
+        } else if (kind === "chat-options") {
+            p.fillStyle = p.strokeStyle
+            for (var dot = 6; dot <= 18; dot += 6) {
+                p.beginPath()
+                p.arc(dot, 12, 1.6, 0, Math.PI * 2)
+                p.fill()
+            }
         } else if (kind === "settings") {
             p.beginPath(); p.arc(12, 12, 5.5, 0, Math.PI * 2); p.stroke()
             p.beginPath(); p.arc(12, 12, 1.8, 0, Math.PI * 2); p.stroke()

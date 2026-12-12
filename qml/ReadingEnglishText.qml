@@ -40,7 +40,29 @@ TextEdit {
             reader.assistant.copyText(selectedText);event.accepted=true;
         }
     }
-    PointHandler { id: dragObserver;acceptedButtons: Qt.LeftButton;cursorShape: Qt.IBeamCursor }
+    PointHandler {
+        id: dragObserver
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.IBeamCursor
+        property bool moved: false
+        property point pressPoint
+        onActiveChanged: {
+            if (active) {
+                moved = false;
+                pressPoint = point.position;
+            } else if (moved) {
+                quoteAfterRelease.restart();
+            }
+        }
+        onPointChanged: if (active && (Math.abs(point.position.x - pressPoint.x) > 3
+                                    || Math.abs(point.position.y - pressPoint.y) > 3)) moved = true
+        onCanceled: { moved = false; quoteAfterRelease.stop(); }
+    }
+    Timer {
+        id: quoteAfterRelease
+        interval: 0
+        onTriggered: if (source.visible && source.selectedText.trim()) reader.reader.quoteEditor(source)
+    }
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: function(eventPoint) {source.reader.removeWordForLink(source.linkAt(eventPoint.position.x,eventPoint.position.y));}

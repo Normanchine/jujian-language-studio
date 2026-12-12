@@ -7,7 +7,7 @@ import QtQuick.Effects
 
 ApplicationWindow {
     id: root
-    property string appVersion: "0.2.14"
+    property string appVersion: "0.2.15"
     property var readingPreviewItems: []
     property var readingHomeState: reading.homeState
     width: 1180
@@ -15,6 +15,120 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 640
     property var nativeActions: typeof windowActions !== "undefined" ? windowActions : null
+    property var conversation: typeof studyChat !== "undefined" ? studyChat : null
+    property bool studyChatOpen: false
+    readonly property bool studyChatAvailable: conversation !== null
+    property string studyChatPlacement: ""
+    property var studyChatGeometry: null
+    property var pendingStudyChatRestore: null
+    property int studyChatWidth: 356
+    readonly property int studyChatGutter: 16
+    property real studyChatReveal: 0
+    property bool settingChatGeometry: false
+    onStudyChatOpenChanged: updateStudyChat()
+    onStudyChatRevealChanged: applyStudyChatGeometry()
+    onWidthChanged: {
+        if (studyChatPlacement === "docked" && studyChatReveal === 1
+                && !settingChatGeometry && visibility === Window.Windowed) {
+            studyChatGeometry.width = Math.max(minimumWidth, width - studyChatWidth - studyChatGutter)
+        }
+    }
+    onXChanged: {
+        if (studyChatPlacement === "docked" && studyChatReveal === 1
+                && !settingChatGeometry && visibility === Window.Windowed
+                && x !== studyChatGeometry.dockedX) {
+            studyChatGeometry.x = x
+            studyChatGeometry.dockedX = x
+        }
+    }
+    onVisibilityChanged: {
+        if (visibility === Window.Windowed && pendingStudyChatRestore) {
+            conversation.resizeWindow(root, pendingStudyChatRestore.x, pendingStudyChatRestore.width)
+            pendingStudyChatRestore = null
+        }
+        if (visibility === Window.Maximized || visibility === Window.FullScreen) {
+            if (studyChatPlacement === "docked") {
+                positionStudyChatFloat(conversation.workArea(root))
+                studyChatPlacement = "floating"
+            }
+        } else if (visibility === Window.Windowed && studyChatGeometry
+                   && studyChatPlacement === "floating" && studyChatGeometry.expanded) {
+            settingChatGeometry = true
+            conversation.resizeWindow(root, studyChatGeometry.x, studyChatGeometry.width)
+            settingChatGeometry = false
+            studyChatGeometry.expanded = false
+            if (studyChatOpen) placeStudyChat()
+        }
+    }
+    function placeStudyChat() {
+        const area = conversation.workArea(root)
+        const canDock = visibility === Window.Windowed
+            && width + studyChatWidth + studyChatGutter <= area.width
+        studyChatGeometry = {
+            area: area, x: x, width: width, dockedX: x, expanded: canDock
+        }
+        if (canDock) {
+            studyChatPlacement = "docked"
+            applyStudyChatGeometry()
+        } else {
+            positionStudyChatFloat(area)
+            studyChatPlacement = "floating"
+        }
+    }
+    function positionStudyChatFloat(area) {
+        chatFloat.width = studyChatWidth
+        chatFloat.height = Math.min(680, height - 40, area.height - 24)
+        chatFloat.x = Math.max(area.x, Math.min(x + width + 8, area.x + area.width - chatFloat.width - 8))
+        chatFloat.y = Math.max(area.y, Math.min(y + 62, area.y + area.height - chatFloat.height))
+    }
+    function applyStudyChatGeometry() {
+        if (studyChatPlacement !== "docked" || !studyChatGeometry) return
+        const geometry = studyChatGeometry
+        const currentWidth = geometry.width + Math.round((studyChatWidth + studyChatGutter) * studyChatReveal)
+        const maxX = geometry.area.x + geometry.area.width - currentWidth
+        const currentX = studyChatReveal > 0 ? Math.max(geometry.area.x, Math.min(geometry.x, maxX)) : geometry.x
+        geometry.dockedX = currentX
+        settingChatGeometry = true
+        conversation.resizeWindow(root, currentX, currentWidth)
+        settingChatGeometry = false
+    }
+    function resizeStudyChat(requestedWidth) {
+        if (studyChatPlacement !== "docked" || studyChatReveal < 1) return
+        const maxWidth = studyChatGeometry.area.width - studyChatGeometry.width - studyChatGutter
+        studyChatWidth = Math.round(Math.max(280, Math.min(620, maxWidth, requestedWidth)))
+        applyStudyChatGeometry()
+    }
+    function splitStudyChat(requestedWidth) {
+        if (studyChatPlacement !== "docked" || studyChatReveal < 1) return
+        const minimumMain = Math.min(minimumWidth, sidebar.width + 490)
+        const maxWidth = width - minimumMain - studyChatGutter
+        studyChatWidth = Math.round(Math.max(280, Math.min(620, maxWidth, requestedWidth)))
+        studyChatGeometry.width = width - studyChatWidth - studyChatGutter
+    }
+    function updateStudyChat() {
+        if (!studyChatAvailable) return
+        chatMotion.stop()
+        if (studyChatOpen && studyChatPlacement === "") placeStudyChat()
+        if (studyChatPlacement === "") return
+        chatMotion.from = studyChatReveal
+        chatMotion.to = studyChatOpen ? 1 : 0
+        chatMotion.start()
+    }
+    NumberAnimation {
+        id: chatMotion
+        target: root
+        property: "studyChatReveal"
+        duration: uiAnimationsEnabled ? 235 : 0
+        easing.type: Easing.InOutCubic
+        onFinished: {
+            if (!root.studyChatOpen) {
+                if (root.studyChatPlacement === "floating" && root.studyChatGeometry.expanded)
+                    root.pendingStudyChatRestore = root.studyChatGeometry
+                root.studyChatPlacement = ""
+                root.studyChatGeometry = null
+            }
+        }
+    }
     property bool forceExit: false
     property string previewLabel: ""
     property var recorder: study.recorder
@@ -208,6 +322,42 @@ ApplicationWindow {
         if (category === "particle") return "#B8C6D4"
         if (category === "auxiliary") return "#C8BDDC"
         return "transparent"
+    }
+
+    component RightWindowResize: MouseArea {
+        id: rightResize
+        required property int edges
+        property bool resizingChat: false
+        property point pointerStart
+        property int initialChatWidth
+        property int initialTop
+        property int initialHeight
+        onPressed: function(event) {
+            resizingChat = root.studyChatPlacement === "docked"
+            if (!resizingChat) {
+                root.startSystemResize(edges)
+                return
+            }
+            pointerStart = mapToGlobal(event.x, event.y)
+            initialChatWidth = root.studyChatWidth
+            initialTop = root.y
+            initialHeight = root.height
+        }
+        onPositionChanged: function(event) {
+            if (!pressed || !resizingChat || root.studyChatPlacement !== "docked") return
+            const current = mapToGlobal(event.x, event.y)
+            const area = root.studyChatGeometry.area
+            root.resizeStudyChat(initialChatWidth + current.x - pointerStart.x)
+            const deltaY = current.y - pointerStart.y
+            if (edges & Qt.BottomEdge) {
+                root.height = Math.max(root.minimumHeight, Math.min(initialHeight + deltaY, area.y + area.height - root.y))
+            } else if (edges & Qt.TopEdge) {
+                const bottom = initialTop + initialHeight
+                const top = Math.max(area.y, Math.min(initialTop + deltaY, bottom - root.minimumHeight))
+                root.y = top
+                root.height = bottom - top
+            }
+        }
     }
 
     component ActionButton: Rectangle {
@@ -429,6 +579,42 @@ ApplicationWindow {
             NavButton { objectName: "settingsNavigation"; width: parent.width; label: "设置"; iconName: "settings"; selected: root.page === "settings"
                 onClicked: root.page = "settings" }
         }
+        Button {
+            id: studyChatTool
+            objectName: "studyChatToggle"
+            visible: root.studyChatAvailable
+            anchors.left: parent.left
+            anchors.leftMargin: root.sidebarCollapsed ? 15 : 18
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 68
+            width: 34
+            height: 34
+            padding: 0
+            hoverEnabled: true
+            focusPolicy: Qt.TabFocus
+            Accessible.name: root.studyChatOpen ? "收起对话" : "打开对话"
+            ToolTip.text: Accessible.name
+            ToolTip.visible: hovered || visualFocus
+            ToolTip.delay: 420
+            onClicked: root.studyChatOpen = !root.studyChatOpen
+            contentItem: Item {
+                NavGlyph {
+                    anchors.centerIn: parent
+                    width: 20; height: 20
+                    kind: "chat"
+                    active: root.studyChatOpen || studyChatTool.hovered
+                    activeColor: root.accentColor
+                }
+            }
+            background: Rectangle {
+                radius: 8
+                color: root.studyChatOpen || studyChatTool.down ? root.selectionColor
+                    : studyChatTool.hovered ? Qt.lighter(root.sidebarColor, 1.08) : "transparent"
+                border.color: studyChatTool.visualFocus ? root.accentColor : "transparent"
+                Behavior on color { enabled: uiAnimationsEnabled; ColorAnimation { duration: 105 } }
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+        }
         Rectangle { x: 8; anchors.bottom: parent.bottom; anchors.bottomMargin: 16
             width: parent.width - 16; height: 40; radius: 8
             color: collapseHover.containsMouse ? root.selectionColor : "transparent"
@@ -532,8 +718,8 @@ ApplicationWindow {
         visible: !root.maximized
         MouseArea { anchors.left: parent.left; anchors.top: parent.top; width: 7; height: 7
             cursorShape: Qt.SizeFDiagCursor; onPressed: root.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
-        MouseArea { anchors.right: parent.right; anchors.top: parent.top; width: 7; height: 7
-            cursorShape: Qt.SizeBDiagCursor; onPressed: root.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
+        RightWindowResize { anchors.right: parent.right; anchors.top: parent.top; width: 7; height: 7
+            cursorShape: Qt.SizeBDiagCursor; edges: Qt.TopEdge | Qt.RightEdge }
         MouseArea { anchors.left: parent.left; anchors.bottom: parent.bottom; width: 7; height: 7
             cursorShape: Qt.SizeBDiagCursor; onPressed: root.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
         Item {
@@ -545,19 +731,22 @@ ApplicationWindow {
                 color: gripMouse.containsMouse ? "#718077" : "#AAB5AD" }
             Rectangle { x: 13; y: 17; width: 7; height: 1; rotation: -45
                 color: gripMouse.containsMouse ? "#718077" : "#AAB5AD" }
-            MouseArea {
+            RightWindowResize {
                 id: gripMouse; objectName: "bottomRightGripMouse"
                 anchors.fill: parent; hoverEnabled: true
                 cursorShape: Qt.SizeFDiagCursor
-                onPressed: root.startSystemResize(Qt.BottomEdge | Qt.RightEdge)
+                edges: Qt.BottomEdge | Qt.RightEdge
             }
         }
         MouseArea { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
             anchors.topMargin: 7; anchors.bottomMargin: 7; width: 5
             cursorShape: Qt.SizeHorCursor; onPressed: root.startSystemResize(Qt.LeftEdge) }
-        MouseArea { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+        RightWindowResize {
+            objectName: "rightWindowResize"
+            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
             anchors.topMargin: 7; anchors.bottomMargin: 7; width: 5
-            cursorShape: Qt.SizeHorCursor; onPressed: root.startSystemResize(Qt.RightEdge) }
+            cursorShape: Qt.SizeHorCursor; edges: Qt.RightEdge
+        }
         MouseArea { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.leftMargin: 7; anchors.rightMargin: 7; height: 5
             cursorShape: Qt.SizeVerCursor; onPressed: root.startSystemResize(Qt.TopEdge) }
@@ -590,8 +779,121 @@ ApplicationWindow {
     }
 
     Item {
+        id: studyChatDock
+        objectName: "studyChatDock"
+        anchors.right: parent.right
+        anchors.top: toolbar.bottom
+        anchors.bottom: statusBar.top
+        anchors.topMargin: 16
+        anchors.bottomMargin: 16
+        width: root.studyChatPlacement === "docked"
+            ? Math.round((root.studyChatWidth + root.studyChatGutter) * root.studyChatReveal) : 0
+        visible: width > 0
+        clip: true
+        z: 1
+
+        Item {
+            id: dockPanelBody
+            width: root.studyChatWidth
+            height: parent.height
+        }
+        MouseArea {
+            id: dockGrip
+            objectName: "studyChatResizeGrip"
+            x: root.studyChatWidth
+            width: root.studyChatGutter - 5
+            height: parent.height
+            enabled: root.studyChatReveal === 1
+            hoverEnabled: true
+            cursorShape: Qt.SizeHorCursor
+            property real pressX
+            property real initialWidth
+            onPressed: function(event) {
+                pressX = mapToGlobal(event.x, event.y).x
+                initialWidth = root.studyChatWidth
+            }
+            onPositionChanged: function(event) {
+                if (pressed) root.resizeStudyChat(initialWidth + mapToGlobal(event.x, event.y).x - pressX)
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 2; height: 28; radius: 1
+                color: root.accentColor
+                opacity: dockGrip.containsMouse || dockGrip.pressed ? 0.8 : 0.25
+            }
+        }
+    }
+
+    MouseArea {
+        id: chatDivider
+        objectName: "studyChatDivider"
+        visible: studyChatDock.visible && root.studyChatReveal === 1
+        anchors.right: studyChatDock.left
+        anchors.rightMargin: 2
+        anchors.top: studyChatDock.top
+        anchors.bottom: studyChatDock.bottom
+        width: root.studyChatGutter - 5
+        z: 2
+        hoverEnabled: true
+        cursorShape: Qt.SplitHCursor
+        property real initialX
+        property int initialWidth
+        onPressed: function(event) {
+            initialX = mapToGlobal(event.x, event.y).x
+            initialWidth = root.studyChatWidth
+        }
+        onPositionChanged: function(event) {
+            if (pressed) root.splitStudyChat(initialWidth + initialX - mapToGlobal(event.x, event.y).x)
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 2; height: 28; radius: 1
+            color: root.accentColor
+            opacity: chatDivider.containsMouse || chatDivider.pressed ? 0.8 : 0.25
+        }
+    }
+
+    Window {
+        id: chatFloat
+        objectName: "studyChatFloatingWindow"
+        transientParent: root
+        title: "句间 · 对话"
+        flags: Qt.Tool | Qt.FramelessWindowHint
+        color: root.pageColor
+        minimumWidth: 280
+        minimumHeight: 360
+        visible: root.studyChatPlacement === "floating" && root.studyChatReveal > 0
+            && root.visible && root.visibility !== Window.Minimized
+        opacity: root.studyChatPlacement === "floating" ? root.studyChatReveal : 0
+        onClosing: function(close) { close.accepted = false; root.studyChatOpen = false }
+
+        MouseArea {
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            width: 16; height: 16; z: 3
+            cursorShape: Qt.SizeFDiagCursor
+            onPressed: chatFloat.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
+            Text { anchors.centerIn: parent; text: "⌟"; font.pixelSize: 13; color: root.accentColor }
+        }
+    }
+
+    Loader {
+        id: chatPanel
+        parent: root.studyChatPlacement === "floating" ? chatFloat.contentItem : dockPanelBody
+        anchors.fill: parent
+        anchors.margins: root.studyChatPlacement === "floating" ? 2 : 0
+        active: root.studyChatAvailable
+        sourceComponent: StudyChatPanel {
+            chat: root.conversation
+            floating: root.studyChatPlacement === "floating"
+            onMoveRequested: chatFloat.startSystemMove()
+            onCollapseRequested: root.studyChatOpen = false
+        }
+    }
+
+    Item {
         id: workspace
-        anchors.left: sidebar.right; anchors.right: parent.right
+        anchors.left: sidebar.right; anchors.right: studyChatDock.visible ? studyChatDock.left : parent.right
         anchors.top: toolbar.bottom; anchors.bottom: statusBar.top
         anchors.margins: 16
         property real studyWidth: Math.min(width, 1100)
@@ -979,7 +1281,12 @@ ApplicationWindow {
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: { readingList.followPlayback = true; study.chooseSentence(readingCard.index); Qt.callLater(readingList.scrollToActive) }
+                            onClicked: {
+                                readingList.forceActiveFocus()
+                                readingList.followPlayback = true
+                                study.chooseSentence(readingCard.index)
+                                Qt.callLater(readingList.scrollToActive)
+                            }
                         }
                         Row {
                             z: 1; anchors.right: parent.right; anchors.rightMargin: 12; y: 7

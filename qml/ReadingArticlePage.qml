@@ -77,6 +77,11 @@ Item {
     function querySelection() {
         queryEditor(selectionEditor);
     }
+    function quoteEditor(editor) {
+        if (typeof studyChat === "undefined") return;
+        var label = (article.title || "精读") + " · 第 " + (editor.paragraphIndex + 1) + " 段";
+        studyChat.setQuote(editor.selectedText.replace(/\u2060/g, ""), label);
+    }
     function clearTextSelection() {
         if (selectionEditor) selectionEditor.deselect();
     }

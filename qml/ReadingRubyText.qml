@@ -98,6 +98,8 @@ TextEdit {
             var start=paragraphText.selectionStart,end=paragraphText.selectionEnd;
             var refresh=paragraphText.displayedHtml!==paragraphText.liveHtml;
             var submit=!paragraphText.gestureCancelled && paragraphText.queryGesture && paragraphText.dragMoved && paragraphText.visible && paragraphText.selectedText.trim();
+            if (!submit && !paragraphText.gestureCancelled && paragraphText.dragMoved && paragraphText.visible && start!==end)
+                reader.quoteEditor(paragraphText);
             // End this gesture before lookup emits updates or changes focus.
             paragraphText.queryGesture=false;
             reader.gesture.setQueryDragging(false);

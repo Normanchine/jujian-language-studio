@@ -78,6 +78,7 @@ def main() -> int:
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QMessageBox
     from study import ASSETS, ROOT, StudyBridge
+    from study_chat import StudyChat
     from download_service import DownloadBridge
     from model_settings import SettingsBridge
     from writing import WritingBridge
@@ -101,6 +102,8 @@ def main() -> int:
     downloads = DownloadBridge(settings)
     writer = WritingBridge()
     reading = ReadingBridge()
+    conversation = StudyChat()
+    bridge.sentenceCopied.connect(conversation.setQuote)
     milestones["bridges_ready_seconds"] = round(perf_counter() - STARTED, 3)
     settings.dataSafety.essaysRestored.connect(writer.refresh)
     QTimer.singleShot(1500, settings.dataSafety.automaticBackup)
@@ -109,6 +112,7 @@ def main() -> int:
     app.aboutToQuit.connect(bridge.close)
     app.aboutToQuit.connect(writer.pauseTask)
     app.aboutToQuit.connect(downloads.close)
+    app.aboutToQuit.connect(conversation.stop)
     from core.window_shell import WindowActions
     window_actions = WindowActions(app)
     engine = QQmlApplicationEngine()
@@ -118,6 +122,7 @@ def main() -> int:
     engine.rootContext().setContextProperty("settings", settings)
     engine.rootContext().setContextProperty("writer", writer)
     engine.rootContext().setContextProperty("reading", reading)
+    engine.rootContext().setContextProperty("studyChat", conversation)
     engine.rootContext().setContextProperty("uiAnimationsEnabled", windows_animations_enabled())
     engine.load(QUrl.fromLocalFile(str(ASSETS / "qml" / "Main.qml")))
     if not engine.rootObjects():
